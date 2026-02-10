@@ -1,5 +1,5 @@
 import { NavLink } from 'react-router-dom';
-import { useAuth } from '../contexts/AuthContext';
+import { useAuth } from '../contexts/authCore';
 import './Sidebar.css';
 
 const NAV_ITEMS = [
