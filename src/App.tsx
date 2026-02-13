@@ -5,7 +5,7 @@ import DashboardLayout from './components/DashboardLayout';
 import LoginPage from './pages/LoginPage';
 import TicketsPage from './pages/TicketsPage';
 import RoutesPage from './pages/RoutesPage';
-import AuditPage from './pages/Audit/AuditPage';
+import AuditPage from './pages/AuditPage';
 
 export default function App() {
   return (

@@ -1,0 +1,167 @@
+.auditPage {
+  padding: 16px 20px;
+}
+
+.auditHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 14px;
+}
+
+.auditHeader h1 {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 650;
+}
+
+.auditHeaderActions {
+  display: flex;
+  gap: 10px;
+}
+
+.btnPrimary {
+  background: #3aa0d8;
+  color: #fff;
+  border: 1px solid #3aa0d8;
+  border-radius: 6px;
+  padding: 8px 12px;
+}
+
+.btnPrimary:disabled {
+  opacity: 0.55;
+}
+
+.btnSecondary {
+  background: #fff;
+  border: 1px solid rgba(0,0,0,0.16);
+  border-radius: 6px;
+  padding: 8px 12px;
+  cursor: pointer;
+}
+
+.btnSecondary:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.auditFiltersBar {
+  display: grid;
+  grid-template-columns: 240px 240px 1fr 110px;
+  gap: 14px;
+  align-items: end;
+  padding: 14px 16px;
+  background: #fff;
+  border: 1px solid rgba(0,0,0,0.08);
+  border-radius: 10px;
+  margin-bottom: 12px;
+}
+
+.field label {
+  display: block;
+  font-size: 12px;
+  opacity: 0.7;
+  margin-bottom: 6px;
+}
+
+.field input {
+  width: 100%;
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid rgba(0,0,0,0.14);
+  border-radius: 6px;
+}
+
+.field.wide .range {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.dash {
+  opacity: 0.55;
+}
+
+.applyWrap {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.auditCard {
+  background: #fff;
+  border: 1px solid rgba(0,0,0,0.08);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.errorBanner {
+  padding: 10px 12px;
+  color: #b00020;
+  background: rgba(176, 0, 32, 0.06);
+  border-bottom: 1px solid rgba(0,0,0,0.08);
+}
+
+.tableWrap {
+  overflow: auto;
+}
+
+.auditTable {
+  width: 100%;
+  border-collapse: collapse;
+  min-width: 900px;
+}
+
+.auditTable thead th {
+  text-align: left;
+  font-size: 12px;
+  opacity: 0.75;
+  padding: 12px;
+  border-bottom: 1px solid rgba(0,0,0,0.08);
+}
+
+.auditTable tbody td {
+  padding: 12px;
+  border-bottom: 1px solid rgba(0,0,0,0.06);
+  font-size: 13px;
+}
+
+.empty {
+  text-align: center;
+  padding: 18px;
+  opacity: 0.75;
+}
+
+.footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px;
+}
+
+.footerLeft {
+  font-size: 13px;
+  opacity: 0.8;
+}
+
+.footerRight {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.pageInfo {
+  font-size: 13px;
+  opacity: 0.85;
+}
+
+.mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New",
+    monospace;
+}
+
+.truncate {
+  max-width: 420px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

@@ -1,21 +1,25 @@
-// src/types/audit.ts
+export type AuditLog = {
+  log_id: string;
+  user_id?: string | null;
+  event_type: string;
+  event_id?: string | null;
+  message: string;
+  created_at: string; // ISO string
+  updated_at: string; // ISO string
+};
 
-export interface AuditLog {
-  id: string;
-  userId: string;
-  userName: string;
-  action: string;
-  extraData?: string;
-  ip?: string;
-  geoLocation?: string;
-  createdAt: string;
-}
+export type AuditListResponse = {
+  data: AuditLog[];
+  total: number;
+  page: number;
+  page_size: number;
+};
 
-export interface AuditQuery {
-  user?: string;
-  action?: string;
-  startDate?: string;
-  endDate?: string;
+export type AuditQuery = {
+  user_id?: string;
+  event_type?: string;
+  start?: string; // ISO
+  end?: string;   // ISO
   page?: number;
-  pageSize?: number;
-}
+  page_size?: number;
+};
