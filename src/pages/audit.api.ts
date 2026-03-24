@@ -19,7 +19,7 @@ export async function fetchAuditLogs(q: AuditQuery): Promise<AuditListResponse> 
     throw new Error("Missing VITE_API_BASE_URL");
   }
 
-  const url = `${BASE_URL}/api/audit?${qs(q)}`;
+  const url = `${BASE_URL}/v1/audit?${qs(q)}`;
   console.log("[audit] fetching:", url);
 
   const res = await fetch(url);
@@ -27,5 +27,16 @@ export async function fetchAuditLogs(q: AuditQuery): Promise<AuditListResponse> 
     const text = await res.text().catch(() => "");
     throw new Error(`Audit API failed (${res.status}): ${text}`);
   }
-  return res.json();
+
+  const json = await res.json();
+
+  // Backend returns { data, filters, pagination: { page, page_size, total, total_pages } }
+  // Flatten into AuditListResponse { data, total, page, page_size }
+  const pagination = json.pagination ?? {};
+  return {
+    data: json.data ?? [],
+    total: pagination.total ?? 0,
+    page: pagination.page ?? 1,
+    page_size: pagination.page_size ?? (q.page_size ?? 15),
+  };
 }
