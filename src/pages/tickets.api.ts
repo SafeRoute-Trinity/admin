@@ -1,4 +1,4 @@
-import type { FeedbackListResponse, FeedbackQuery } from "../types";
+import type { FeedbackListResponse, FeedbackQuery, FeedbackItem, FeedbackStatus } from "../types";
 
 const FEEDBACK_BASE_URL =
   import.meta.env.VITE_FEEDBACK_API_BASE_URL ||
@@ -30,6 +30,29 @@ export async function fetchFeedbacks(
   if (!res.ok) {
     const text = await res.text().catch(() => "");
     throw new Error(`Feedback API failed (${res.status}): ${text}`);
+  }
+  return res.json();
+}
+
+export async function updateFeedbackStatus(
+  feedbackId: string,
+  status: FeedbackStatus
+): Promise<FeedbackItem> {
+  if (!FEEDBACK_BASE_URL) {
+    throw new Error("Missing API base URL for feedback service");
+  }
+
+  const url = `${FEEDBACK_BASE_URL}/v1/feedback/${feedbackId}/status`;
+  console.log("[tickets] updating status:", url, status);
+
+  const res = await fetch(url, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ status }),
+  });
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    throw new Error(`Status update failed (${res.status}): ${text}`);
   }
   return res.json();
 }
