@@ -6,7 +6,7 @@ import type {
   SeverityType,
   PaginationMeta,
 } from '../types';
-import { fetchFeedbacks } from './tickets.api';
+import { fetchFeedbacks, updateFeedbackStatus } from './tickets.api';
 import './TicketsPage.css';
 
 /* ───────────────── display helpers ───────────────── */
@@ -76,6 +76,7 @@ export default function TicketsPage() {
   const [pagination, setPagination] = useState<PaginationMeta | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [updatingIds, setUpdatingIds] = useState<Set<string>>(new Set());
 
   /* ── fetch from API ── */
   const loadFeedbacks = useCallback(async () => {
@@ -101,6 +102,30 @@ export default function TicketsPage() {
   useEffect(() => {
     loadFeedbacks();
   }, [loadFeedbacks]);
+
+  /* ── update status via PUT API ── */
+  async function handleStatusChange(feedbackId: string, newStatus: FeedbackStatus) {
+    setUpdatingIds(prev => new Set(prev).add(feedbackId));
+    try {
+      const updated = await updateFeedbackStatus(feedbackId, newStatus);
+      setFeedbacks(prev =>
+        prev.map(fb =>
+          fb.feedback_id === feedbackId
+            ? { ...fb, status: updated.status, updated_at: updated.updated_at }
+            : fb,
+        ),
+      );
+    } catch (err: unknown) {
+      console.error('[tickets] status update error:', err);
+      setError(err instanceof Error ? err.message : 'Failed to update status');
+    } finally {
+      setUpdatingIds(prev => {
+        const next = new Set(prev);
+        next.delete(feedbackId);
+        return next;
+      });
+    }
+  }
 
   /* ── client-side search within current page ── */
   const displayed = search.trim()
@@ -274,9 +299,20 @@ export default function TicketsPage() {
                     )}
                   </td>
                   <td>
-                    <span className={`status-badge ${STATUS_CLASS[fb.status]}`}>
-                      {STATUS_LABEL[fb.status]}
-                    </span>
+                    <select
+                      className={`status-badge ${STATUS_CLASS[fb.status]}`}
+                      value={fb.status}
+                      disabled={updatingIds.has(fb.feedback_id)}
+                      onChange={e =>
+                        handleStatusChange(fb.feedback_id, e.target.value as FeedbackStatus)
+                      }
+                    >
+                      {(['received', 'resolved', 'rejected'] as FeedbackStatus[]).map(s => (
+                        <option key={s} value={s}>
+                          {STATUS_LABEL[s]}
+                        </option>
+                      ))}
+                    </select>
                   </td>
                   <td className="cell-muted">{formatDate(fb.created_at)}</td>
                   <td className="cell-muted">{formatDate(fb.updated_at)}</td>
