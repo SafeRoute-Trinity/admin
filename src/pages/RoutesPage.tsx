@@ -107,6 +107,21 @@ function parseGeoJsonString(data: unknown): GeoJSON.FeatureCollection | null {
   return null;
 }
 
+function dedupeFeaturesByGeometry(features: GeoJSON.Feature[]) {
+  const latestByGeometry = new Map<string, GeoJSON.Feature>();
+
+  for (const feature of features) {
+    if (!feature.geometry) {
+      continue;
+    }
+
+    const geometryKey = JSON.stringify(feature.geometry);
+    latestByGeometry.set(geometryKey, feature);
+  }
+
+  return Array.from(latestByGeometry.values());
+}
+
 export default function RoutesPage() {
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<mapboxgl.Map | null>(null);
@@ -233,6 +248,7 @@ export default function RoutesPage() {
         type: 'line',
         source: 'danger-zones',
         filter: ['==', '$type', 'LineString'],
+        layout: { visibility: 'none' },
         paint: {
           'line-color': [
             'case',
@@ -242,6 +258,18 @@ export default function RoutesPage() {
           ],
           'line-width': 4,
           'line-opacity': 0.8,
+        },
+      });
+      map.addLayer({
+        id: 'danger-zones-hit',
+        type: 'line',
+        source: 'danger-zones',
+        filter: ['==', '$type', 'LineString'],
+        layout: { visibility: 'none' },
+        paint: {
+          'line-color': '#000000',
+          'line-width': 16,
+          'line-opacity': 0.01,
         },
       });
 
@@ -259,9 +287,9 @@ export default function RoutesPage() {
         filter: ['==', ['get', 'type'], 'edge'],
         layout: { visibility: 'none' },
         paint: {
-          'line-color': '#16A34A',
-          'line-width': 2.5,
-          'line-opacity': 0.95,
+          'line-color': '#64748B',
+          'line-width': 1.8,
+          'line-opacity': 0.35,
         },
       });
       map.addLayer({
@@ -276,8 +304,24 @@ export default function RoutesPage() {
           'line-opacity': 1,
         },
       });
+      map.addLayer({
+        id: 'graph-edges-hit',
+        type: 'line',
+        source: 'graph-debug',
+        filter: ['==', ['get', 'type'], 'edge'],
+        layout: { visibility: 'none' },
+        paint: {
+          'line-color': '#000000',
+          'line-width': 18,
+          'line-opacity': 0.01,
+        },
+      });
 
-      map.on('mousemove', 'graph-edges', (e) => {
+      // Keep the computed route visible above graph and override layers.
+      map.moveLayer('route-line');
+      map.moveLayer('route-connectors');
+
+      const setHoveredEdge = (e: mapboxgl.MapLayerMouseEvent) => {
         if (!graphVisibleRef.current) {
           return;
         }
@@ -286,14 +330,19 @@ export default function RoutesPage() {
         if (Number.isFinite(edgeId)) {
           map.setFilter('graph-edges-highlight', ['==', ['get', 'id'], edgeId]);
         }
-      });
+      };
 
-      map.on('mouseleave', 'graph-edges', () => {
+      const clearHoveredEdge = () => {
         map.getCanvas().style.cursor = '';
         map.setFilter('graph-edges-highlight', ['==', ['get', 'id'], -1]);
-      });
+      };
 
-      map.on('click', 'danger-zones-line', async (e) => {
+      map.on('mousemove', 'graph-edges-hit', setHoveredEdge);
+      map.on('mousemove', 'danger-zones-hit', setHoveredEdge);
+      map.on('mouseleave', 'graph-edges-hit', clearHoveredEdge);
+      map.on('mouseleave', 'danger-zones-hit', clearHoveredEdge);
+
+      map.on('click', 'danger-zones-hit', async (e) => {
         if (!e.features?.length) {
           return;
         }
@@ -314,7 +363,7 @@ export default function RoutesPage() {
 
       map.on('click', async (e) => {
         if (graphVisibleRef.current) {
-          const features = map.queryRenderedFeatures(e.point, { layers: ['graph-edges'] });
+          const features = map.queryRenderedFeatures(e.point, { layers: ['graph-edges-hit'] });
           if (features.length > 0) {
             const selected = features[0];
             const edgeId = Number(selected.properties?.id);
@@ -382,8 +431,17 @@ export default function RoutesPage() {
       return;
     }
     const visibility = graphVisible ? 'visible' : 'none';
+    if (mapRef.current.getLayer('danger-zones-line')) {
+      mapRef.current.setLayoutProperty('danger-zones-line', 'visibility', visibility);
+    }
+    if (mapRef.current.getLayer('danger-zones-hit')) {
+      mapRef.current.setLayoutProperty('danger-zones-hit', 'visibility', visibility);
+    }
     if (mapRef.current.getLayer('graph-edges')) {
       mapRef.current.setLayoutProperty('graph-edges', 'visibility', visibility);
+    }
+    if (mapRef.current.getLayer('graph-edges-hit')) {
+      mapRef.current.setLayoutProperty('graph-edges-hit', 'visibility', visibility);
     }
     if (mapRef.current.getLayer('graph-edges-highlight')) {
       mapRef.current.setLayoutProperty('graph-edges-highlight', 'visibility', visibility);
@@ -490,7 +548,11 @@ export default function RoutesPage() {
     try {
       const response = await fetchWithFallback(DANGER_ZONES_ENDPOINTS);
       const rawData = await response.json();
-      const data = normalizeFeatureCollection(rawData);
+      const normalized = normalizeFeatureCollection(rawData);
+      const data: GeoJSON.FeatureCollection = {
+        type: 'FeatureCollection',
+        features: dedupeFeaturesByGeometry(normalized.features),
+      };
       const source = mapRef.current.getSource('danger-zones') as mapboxgl.GeoJSONSource | undefined;
       source?.setData(data);
       setWeightedCount(Array.isArray(data.features) ? data.features.length : 0);
@@ -699,8 +761,8 @@ export default function RoutesPage() {
             </div>
 
             <p className="routes-help">
-              Tip: In graph mode, click a road segment to set <code>safety_factor</code>. Click a red/green
-              weighted segment to reset it.
+              Tip: Grey lines are the current viewport graph. Red or green lines are roads with overridden
+              <code> safety_factor</code>. Click a grey segment to edit it, or click a red/green segment to reset it.
             </p>
           </div>
 
