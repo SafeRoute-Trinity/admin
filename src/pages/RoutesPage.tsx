@@ -4,6 +4,49 @@ import 'mapbox-gl/dist/mapbox-gl.css';
 import './PageShared.css';
 import './RoutesPage.css';
 
+/**
+ * Graph edge styling — edit colors and thresholds here.
+ * Map uses `properties.weight` from `/api/graph` (= `safety_factor` in DB).
+ *
+ * Rules: weight < neutral → green | weight > neutral → red | else (= neutral) → grey
+ */
+const GRAPH_EDGE_STYLE = {
+  /** Central value: below = preferred (green), above = avoided (red), equal = default (grey). */
+  neutralWeight: 1,
+  colors: {
+    /** safety_factor < neutralWeight */
+    belowNeutral: '#16A34A',
+    /** safety_factor > neutralWeight */
+    aboveNeutral: '#DC2626',
+    /** safety_factor at neutral (Mapbox: not < and not > neutralWeight) */
+    neutral: '#64748B',
+  },
+  lineWidth: {
+    neutral: 1.5,
+    override: 3,
+  },
+  lineOpacity: {
+    neutral: 0.35,
+    override: 0.9,
+  },
+} as const;
+
+/** Same classification as Mapbox line-color: < neutral → safe, > neutral → danger, else default. */
+function classifyEdgeWeight(weight: unknown): 'safe' | 'danger' | 'default' {
+  const w = Number(weight);
+  const n = GRAPH_EDGE_STYLE.neutralWeight;
+  if (!Number.isFinite(w)) {
+    return 'default';
+  }
+  if (w < n) {
+    return 'safe';
+  }
+  if (w > n) {
+    return 'danger';
+  }
+  return 'default';
+}
+
 type LngLatTuple = [number, number];
 
 type CoordinatePoint = {
@@ -54,7 +97,8 @@ const ROUTING_DEBUG_API_BASE = (
 ).replace(/\/$/, '');
 
 const GRAPH_ENDPOINTS = [`${ROUTING_DEBUG_API_BASE}/api/graph`, `${ROUTING_API_BASE}/v1/routing-debug/graph`];
-const DANGER_ZONES_ENDPOINTS = [
+/** POST/DELETE only — no GET; viewport weights come from `/api/graph`. */
+const WEIGHT_UPDATE_ENDPOINTS = [
   `${ROUTING_DEBUG_API_BASE}/api/danger_zones`,
   `${ROUTING_API_BASE}/v1/routing-debug/danger-zones`,
 ];
@@ -123,7 +167,9 @@ export default function RoutesPage() {
   const [endQuery, setEndQuery] = useState('');
   const [startSuggestions, setStartSuggestions] = useState<SearchSuggestion[]>([]);
   const [endSuggestions, setEndSuggestions] = useState<SearchSuggestion[]>([]);
-  const [weightedCount, setWeightedCount] = useState(0);
+  const [dangerRouteCount, setDangerRouteCount] = useState(0);
+  const [safeRouteCount, setSafeRouteCount] = useState(0);
+  const [defaultRouteCount, setDefaultRouteCount] = useState(0);
   const [graphEdgeCount, setGraphEdgeCount] = useState(0);
   const [isCalculating, setIsCalculating] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -163,11 +209,31 @@ export default function RoutesPage() {
       const data = normalizeFeatureCollection(rawData);
       const graphSource = map.getSource('graph-debug') as mapboxgl.GeoJSONSource | undefined;
       graphSource?.setData(data);
-      setGraphEdgeCount(data.features.length);
+      const total = data.features.length;
+      setGraphEdgeCount(total);
+      let danger = 0;
+      let safe = 0;
+      let def = 0;
+      for (const f of data.features) {
+        const bucket = classifyEdgeWeight(f.properties?.weight ?? GRAPH_EDGE_STYLE.neutralWeight);
+        if (bucket === 'danger') {
+          danger += 1;
+        } else if (bucket === 'safe') {
+          safe += 1;
+        } else {
+          def += 1;
+        }
+      }
+      setDangerRouteCount(danger);
+      setSafeRouteCount(safe);
+      setDefaultRouteCount(def);
       setError(null);
     } catch (err) {
       console.error('Failed to load graph', err);
       setGraphEdgeCount(0);
+      setDangerRouteCount(0);
+      setSafeRouteCount(0);
+      setDefaultRouteCount(0);
       setError(
         'Graph API is unavailable. Set VITE_ROUTING_DEBUG_API_BASE_URL to a routing_service instance that exposes /api/graph.'
       );
@@ -221,30 +287,6 @@ export default function RoutesPage() {
         },
       });
 
-      map.addSource('danger-zones', {
-        type: 'geojson',
-        data: {
-          type: 'FeatureCollection',
-          features: [],
-        },
-      });
-      map.addLayer({
-        id: 'danger-zones-line',
-        type: 'line',
-        source: 'danger-zones',
-        filter: ['==', '$type', 'LineString'],
-        paint: {
-          'line-color': [
-            'case',
-            ['<', ['get', 'weight'], 1],
-            '#16A34A',
-            '#DC2626',
-          ],
-          'line-width': 4,
-          'line-opacity': 0.8,
-        },
-      });
-
       map.addSource('graph-debug', {
         type: 'geojson',
         data: {
@@ -259,9 +301,30 @@ export default function RoutesPage() {
         filter: ['==', ['get', 'type'], 'edge'],
         layout: { visibility: 'none' },
         paint: {
-          'line-color': '#16A34A',
-          'line-width': 2.5,
-          'line-opacity': 0.95,
+          'line-color': [
+            'case',
+            ['<', ['get', 'weight'], GRAPH_EDGE_STYLE.neutralWeight],
+            GRAPH_EDGE_STYLE.colors.belowNeutral,
+            ['>', ['get', 'weight'], GRAPH_EDGE_STYLE.neutralWeight],
+            GRAPH_EDGE_STYLE.colors.aboveNeutral,
+            GRAPH_EDGE_STYLE.colors.neutral,
+          ],
+          'line-width': [
+            'case',
+            ['<', ['get', 'weight'], GRAPH_EDGE_STYLE.neutralWeight],
+            GRAPH_EDGE_STYLE.lineWidth.override,
+            ['>', ['get', 'weight'], GRAPH_EDGE_STYLE.neutralWeight],
+            GRAPH_EDGE_STYLE.lineWidth.override,
+            GRAPH_EDGE_STYLE.lineWidth.neutral,
+          ],
+          'line-opacity': [
+            'case',
+            ['<', ['get', 'weight'], GRAPH_EDGE_STYLE.neutralWeight],
+            GRAPH_EDGE_STYLE.lineOpacity.override,
+            ['>', ['get', 'weight'], GRAPH_EDGE_STYLE.neutralWeight],
+            GRAPH_EDGE_STYLE.lineOpacity.override,
+            GRAPH_EDGE_STYLE.lineOpacity.neutral,
+          ],
         },
       });
       map.addLayer({
@@ -276,8 +339,24 @@ export default function RoutesPage() {
           'line-opacity': 1,
         },
       });
+      map.addLayer({
+        id: 'graph-edges-hit',
+        type: 'line',
+        source: 'graph-debug',
+        filter: ['==', ['get', 'type'], 'edge'],
+        layout: { visibility: 'none' },
+        paint: {
+          'line-color': '#000000',
+          'line-width': 18,
+          'line-opacity': 0.01,
+        },
+      });
 
-      map.on('mousemove', 'graph-edges', (e) => {
+      // Keep the computed route visible above graph and override layers.
+      map.moveLayer('route-line');
+      map.moveLayer('route-connectors');
+
+      const setHoveredEdge = (e: mapboxgl.MapLayerMouseEvent) => {
         if (!graphVisibleRef.current) {
           return;
         }
@@ -286,55 +365,42 @@ export default function RoutesPage() {
         if (Number.isFinite(edgeId)) {
           map.setFilter('graph-edges-highlight', ['==', ['get', 'id'], edgeId]);
         }
-      });
+      };
 
-      map.on('mouseleave', 'graph-edges', () => {
+      const clearHoveredEdge = () => {
         map.getCanvas().style.cursor = '';
         map.setFilter('graph-edges-highlight', ['==', ['get', 'id'], -1]);
-      });
+      };
 
-      map.on('click', 'danger-zones-line', async (e) => {
-        if (!e.features?.length) {
-          return;
-        }
-        const id = Number(e.features[0].properties?.id);
-        if (!Number.isFinite(id)) {
-          return;
-        }
-        try {
-          await fetchWithFallback(
-            DANGER_ZONES_ENDPOINTS.map((endpoint) => `${endpoint}/${id}`),
-            { method: 'DELETE' }
-          );
-          await loadDangerZones();
-        } catch (err) {
-          console.error('Failed to reset weighted edge', err);
-        }
-      });
+      map.on('mousemove', 'graph-edges-hit', setHoveredEdge);
+      map.on('mouseleave', 'graph-edges-hit', clearHoveredEdge);
 
       map.on('click', async (e) => {
         if (graphVisibleRef.current) {
-          const features = map.queryRenderedFeatures(e.point, { layers: ['graph-edges'] });
+          const features = map.queryRenderedFeatures(e.point, { layers: ['graph-edges-hit'] });
           if (features.length > 0) {
             const selected = features[0];
             const edgeId = Number(selected.properties?.id);
+            const currentWeight = Number(selected.properties?.weight ?? GRAPH_EDGE_STYLE.neutralWeight);
             if (Number.isFinite(edgeId)) {
               map.setFilter('graph-edges-highlight', ['==', ['get', 'id'], edgeId]);
               const input = window.prompt(
-                'Set safety_factor for this edge (e.g. 1000 avoid, 0.5 prefer):',
-                '1000'
+                `Edge #${edgeId} — current safety_factor: ${currentWeight}\n\n` +
+                  `< ${GRAPH_EDGE_STYLE.neutralWeight} = green  |  = ${GRAPH_EDGE_STYLE.neutralWeight} = grey  |  > ${GRAPH_EDGE_STYLE.neutralWeight} = red\n\n` +
+                  'New value:',
+                String(currentWeight)
               );
               map.setFilter('graph-edges-highlight', ['==', ['get', 'id'], -1]);
               if (input !== null) {
                 const weight = Number(input);
-                if (!Number.isNaN(weight)) {
+                if (!Number.isNaN(weight) && weight > 0) {
                   try {
-                    await fetchWithFallback(DANGER_ZONES_ENDPOINTS, {
+                    await fetchWithFallback(WEIGHT_UPDATE_ENDPOINTS, {
                       method: 'POST',
                       headers: { 'Content-Type': 'application/json' },
                       body: JSON.stringify({ edge_id: edgeId, safety_factor: weight }),
                     });
-                    await loadDangerZones();
+                    await loadGraphForViewport();
                   } catch (err) {
                     console.error('Failed to update danger zone', err);
                   }
@@ -363,7 +429,6 @@ export default function RoutesPage() {
       map.on('moveend', () => {
         void loadGraphForViewport();
       });
-      await loadDangerZones();
     });
 
     return () => {
@@ -384,6 +449,9 @@ export default function RoutesPage() {
     const visibility = graphVisible ? 'visible' : 'none';
     if (mapRef.current.getLayer('graph-edges')) {
       mapRef.current.setLayoutProperty('graph-edges', 'visibility', visibility);
+    }
+    if (mapRef.current.getLayer('graph-edges-hit')) {
+      mapRef.current.setLayoutProperty('graph-edges-hit', 'visibility', visibility);
     }
     if (mapRef.current.getLayer('graph-edges-highlight')) {
       mapRef.current.setLayoutProperty('graph-edges-highlight', 'visibility', visibility);
@@ -480,23 +548,6 @@ export default function RoutesPage() {
     } catch (err) {
       console.error('Autocomplete failed', err);
       setSuggestions([]);
-    }
-  };
-
-  const loadDangerZones = async () => {
-    if (!mapRef.current) {
-      return;
-    }
-    try {
-      const response = await fetchWithFallback(DANGER_ZONES_ENDPOINTS);
-      const rawData = await response.json();
-      const data = normalizeFeatureCollection(rawData);
-      const source = mapRef.current.getSource('danger-zones') as mapboxgl.GeoJSONSource | undefined;
-      source?.setData(data);
-      setWeightedCount(Array.isArray(data.features) ? data.features.length : 0);
-    } catch (err) {
-      console.error('Failed to load weighted roads', err);
-      setWeightedCount(0);
     }
   };
 
@@ -676,10 +727,16 @@ export default function RoutesPage() {
                 {endPoint ? `${endPoint.lat.toFixed(4)}, ${endPoint.lng.toFixed(4)}` : 'Not set'}
               </p>
               <p>
-                <strong>Weighted Roads:</strong> {weightedCount}
+                <strong>Danger route numbers:</strong> {dangerRouteCount}
               </p>
               <p>
-                <strong>Graph Edges (viewport):</strong> {graphEdgeCount}
+                <strong>Safe route numbers:</strong> {safeRouteCount}
+              </p>
+              <p>
+                <strong>Default route numbers:</strong> {defaultRouteCount}
+              </p>
+              <p>
+                <strong>Total route numbers:</strong> {graphEdgeCount}
               </p>
               <p>
                 <strong>Map Click Mode:</strong>{' '}
@@ -699,8 +756,9 @@ export default function RoutesPage() {
             </div>
 
             <p className="routes-help">
-              Tip: In graph mode, click a road segment to set <code>safety_factor</code>. Click a red/green
-              weighted segment to reset it.
+              Tip: Open <strong>Show Graph</strong> to load edges from <code>/api/graph</code>. Colors and thresholds
+              are defined by <code>GRAPH_EDGE_STYLE</code> at the top of this file. Click a segment to edit; set to{' '}
+              <code>{GRAPH_EDGE_STYLE.neutralWeight}</code> for grey (default).
             </p>
           </div>
 
