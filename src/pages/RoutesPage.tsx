@@ -8,18 +8,19 @@ import './RoutesPage.css';
  * Graph edge styling — edit colors and thresholds here.
  * Map uses `properties.weight` from `/api/graph` (= `safety_factor` in DB).
  *
- * Rules: weight < neutral → green | weight > neutral → red | else (= neutral) → grey
+ * Rules:
+ * - 0 <= safety_factor < 1.0  → green
+ * - 1.0 <= safety_factor < 1.5 → orange
+ * - safety_factor >= 1.5 → red
  */
 const GRAPH_EDGE_STYLE = {
-  /** Central value: below = preferred (green), above = avoided (red), equal = default (grey). */
-  neutralWeight: 1,
+  /** Thresholds used by Mapbox style and UI classification. */
+  greenMax: 1,
+  orangeMax: 1.5,
   colors: {
-    /** safety_factor < neutralWeight */
-    belowNeutral: '#16A34A',
-    /** safety_factor > neutralWeight */
-    aboveNeutral: '#DC2626',
-    /** safety_factor at neutral (Mapbox: not < and not > neutralWeight) */
-    neutral: '#64748B',
+    green: '#16A34A',
+    orange: '#F97316',
+    red: '#DC2626',
   },
   lineWidth: {
     neutral: 1.5,
@@ -31,18 +32,20 @@ const GRAPH_EDGE_STYLE = {
   },
 } as const;
 
-/** Same classification as Mapbox line-color: < neutral → safe, > neutral → danger, else default. */
-function classifyEdgeWeight(weight: unknown): 'safe' | 'danger' | 'default' {
+/** Same classification as Mapbox line-color buckets. */
+function classifyEdgeWeight(weight: unknown): 'green' | 'orange' | 'red' | 'default' {
   const w = Number(weight);
-  const n = GRAPH_EDGE_STYLE.neutralWeight;
   if (!Number.isFinite(w)) {
     return 'default';
   }
-  if (w < n) {
-    return 'safe';
+  if (w >= 0 && w < GRAPH_EDGE_STYLE.greenMax) {
+    return 'green';
   }
-  if (w > n) {
-    return 'danger';
+  if (w >= GRAPH_EDGE_STYLE.greenMax && w < GRAPH_EDGE_STYLE.orangeMax) {
+    return 'orange';
+  }
+  if (w >= GRAPH_EDGE_STYLE.orangeMax) {
+    return 'red';
   }
   return 'default';
 }
@@ -215,13 +218,15 @@ export default function RoutesPage() {
       let safe = 0;
       let def = 0;
       for (const f of data.features) {
-        const bucket = classifyEdgeWeight(f.properties?.weight ?? GRAPH_EDGE_STYLE.neutralWeight);
-        if (bucket === 'danger') {
+        const bucket = classifyEdgeWeight(f.properties?.weight);
+        if (bucket === 'red') {
           danger += 1;
-        } else if (bucket === 'safe') {
+        } else if (bucket === 'green') {
           safe += 1;
-        } else {
+        } else if (bucket === 'orange') {
           def += 1;
+        } else {
+          def += 0;
         }
       }
       setDangerRouteCount(danger);
@@ -303,25 +308,29 @@ export default function RoutesPage() {
         paint: {
           'line-color': [
             'case',
-            ['<', ['get', 'weight'], GRAPH_EDGE_STYLE.neutralWeight],
-            GRAPH_EDGE_STYLE.colors.belowNeutral,
-            ['>', ['get', 'weight'], GRAPH_EDGE_STYLE.neutralWeight],
-            GRAPH_EDGE_STYLE.colors.aboveNeutral,
-            GRAPH_EDGE_STYLE.colors.neutral,
+            ['<', ['get', 'weight'], GRAPH_EDGE_STYLE.greenMax],
+            GRAPH_EDGE_STYLE.colors.green,
+            ['<', ['get', 'weight'], GRAPH_EDGE_STYLE.orangeMax],
+            GRAPH_EDGE_STYLE.colors.orange,
+            GRAPH_EDGE_STYLE.colors.red,
           ],
           'line-width': [
             'case',
-            ['<', ['get', 'weight'], GRAPH_EDGE_STYLE.neutralWeight],
+            ['<', ['get', 'weight'], GRAPH_EDGE_STYLE.greenMax],
             GRAPH_EDGE_STYLE.lineWidth.override,
-            ['>', ['get', 'weight'], GRAPH_EDGE_STYLE.neutralWeight],
+            ['<', ['get', 'weight'], GRAPH_EDGE_STYLE.orangeMax],
+            GRAPH_EDGE_STYLE.lineWidth.override,
+            ['>', ['get', 'weight'], GRAPH_EDGE_STYLE.orangeMax],
             GRAPH_EDGE_STYLE.lineWidth.override,
             GRAPH_EDGE_STYLE.lineWidth.neutral,
           ],
           'line-opacity': [
             'case',
-            ['<', ['get', 'weight'], GRAPH_EDGE_STYLE.neutralWeight],
+            ['<', ['get', 'weight'], GRAPH_EDGE_STYLE.greenMax],
             GRAPH_EDGE_STYLE.lineOpacity.override,
-            ['>', ['get', 'weight'], GRAPH_EDGE_STYLE.neutralWeight],
+            ['<', ['get', 'weight'], GRAPH_EDGE_STYLE.orangeMax],
+            GRAPH_EDGE_STYLE.lineOpacity.override,
+            ['>', ['get', 'weight'], GRAPH_EDGE_STYLE.orangeMax],
             GRAPH_EDGE_STYLE.lineOpacity.override,
             GRAPH_EDGE_STYLE.lineOpacity.neutral,
           ],
@@ -381,12 +390,12 @@ export default function RoutesPage() {
           if (features.length > 0) {
             const selected = features[0];
             const edgeId = Number(selected.properties?.id);
-            const currentWeight = Number(selected.properties?.weight ?? GRAPH_EDGE_STYLE.neutralWeight);
+            const currentWeight = Number(selected.properties?.weight);
             if (Number.isFinite(edgeId)) {
               map.setFilter('graph-edges-highlight', ['==', ['get', 'id'], edgeId]);
               const input = window.prompt(
                 `Edge #${edgeId} — current safety_factor: ${currentWeight}\n\n` +
-                  `< ${GRAPH_EDGE_STYLE.neutralWeight} = green  |  = ${GRAPH_EDGE_STYLE.neutralWeight} = grey  |  > ${GRAPH_EDGE_STYLE.neutralWeight} = red\n\n` +
+                  `0 <= x < ${GRAPH_EDGE_STYLE.greenMax} = green  |  ${GRAPH_EDGE_STYLE.greenMax} <= x < ${GRAPH_EDGE_STYLE.orangeMax} = orange  |  x >= ${GRAPH_EDGE_STYLE.orangeMax} = red\n\n` +
                   'New value:',
                 String(currentWeight)
               );
@@ -727,13 +736,13 @@ export default function RoutesPage() {
                 {endPoint ? `${endPoint.lat.toFixed(4)}, ${endPoint.lng.toFixed(4)}` : 'Not set'}
               </p>
               <p>
-                <strong>Danger route numbers:</strong> {dangerRouteCount}
+                <strong>Red edges:</strong> {dangerRouteCount}
               </p>
               <p>
-                <strong>Safe route numbers:</strong> {safeRouteCount}
+                <strong>Green edges:</strong> {safeRouteCount}
               </p>
               <p>
-                <strong>Default route numbers:</strong> {defaultRouteCount}
+                <strong>Orange edges:</strong> {defaultRouteCount}
               </p>
               <p>
                 <strong>Total route numbers:</strong> {graphEdgeCount}
@@ -757,8 +766,7 @@ export default function RoutesPage() {
 
             <p className="routes-help">
               Tip: Open <strong>Show Graph</strong> to load edges from <code>/api/graph</code>. Colors and thresholds
-              are defined by <code>GRAPH_EDGE_STYLE</code> at the top of this file. Click a segment to edit; set to{' '}
-              <code>{GRAPH_EDGE_STYLE.neutralWeight}</code> for grey (default).
+              are defined by <code>GRAPH_EDGE_STYLE</code> at the top of this file. Click a segment to edit.
             </p>
           </div>
 
